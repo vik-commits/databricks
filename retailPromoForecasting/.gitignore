@@ -1,0 +1,25 @@
+# OS / editor
+.DS_Store
+__MACOSX/
+._*
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Databricks
+.databricks/
+.bundle/
+
+# Secrets and local config
+.env
+*.env
+.databrickscfg
+
+# Regenerated data scratch
+data/output/

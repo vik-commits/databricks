@@ -1,0 +1,2058 @@
+{
+  "datasets": [
+    {
+      "name": "ds_osa_weekly",
+      "displayName": "ds_osa_weekly",
+      "queryLines": [
+        "SELECT\n",
+        "  week_start,\n",
+        "  region,\n",
+        "  category,\n",
+        "  CASE\n",
+        "    WHEN on_promo THEN 'Promo'\n",
+        "    ELSE 'Non-promo'\n",
+        "  END AS segment,\n",
+        "  SUM(store_sku_days) AS store_sku_days,\n",
+        "  SUM(oos_days) AS oos_days,\n",
+        "  1 - SUM(oos_days) / SUM(store_sku_days) AS osa\n",
+        "FROM\n",
+        "  testretail.gold.promo_kpis_daily\n",
+        "GROUP BY\n",
+        "  ALL\n",
+        "ORDER BY\n",
+        "  week_start"
+      ],
+      "columns": [
+        {
+          "displayName": "OSA",
+          "description": "On-shelf availability as 1 - SUM(oos_days)/SUM(store_sku_days); re-aggregates correctly under region/category filters (per 05_dashboard_queries.sql tip).",
+          "expression": "1 - SUM(`oos_days`) / SUM(`store_sku_days`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_osa_heatmap",
+      "displayName": "ds_osa_heatmap",
+      "queryLines": [
+        "SELECT\n",
+        "  region,\n",
+        "  category,\n",
+        "  1 - SUM(oos_days) / SUM(store_sku_days) AS promo_osa\n",
+        "FROM\n",
+        "  testretail.gold.promo_kpis_daily\n",
+        "WHERE\n",
+        "  on_promo\n",
+        "  AND fiscal_quarter IN ('2026-Q1', '2026-Q2', '2026-Q3')\n",
+        "GROUP BY\n",
+        "  ALL"
+      ]
+    },
+    {
+      "name": "ds_recoverable_revenue",
+      "displayName": "ds_recoverable_revenue",
+      "queryLines": [
+        "SELECT\n",
+        "  c.fiscal_quarter,\n",
+        "  f.region,\n",
+        "  f.category,\n",
+        "  SUM(f.forecast_units * f.price) AS promo_demand_revenue,\n",
+        "  1\n",
+        "    - AVG(\n",
+        "      CASE\n",
+        "        WHEN f.oos_flag THEN 1\n",
+        "        ELSE 0\n",
+        "      END\n",
+        "    ) AS promo_osa,\n",
+        "  SUM(f.forecast_units * f.price)\n",
+        "    * GREATEST(\n",
+        "      0.93\n",
+        "        - (\n",
+        "          1\n",
+        "            - AVG(\n",
+        "              CASE\n",
+        "                WHEN f.oos_flag THEN 1\n",
+        "                ELSE 0\n",
+        "              END\n",
+        "            )\n",
+        "        ),\n",
+        "      0\n",
+        "    )\n",
+        "    * 0.6 AS recoverable_revenue\n",
+        "FROM\n",
+        "  testretail.gold.promo_aware_forecast f\n",
+        "    JOIN testretail.silver.dim_calendar c\n",
+        "      ON f.date = c.date\n",
+        "WHERE\n",
+        "  f.is_history\n",
+        "  AND f.on_promo\n",
+        "GROUP BY\n",
+        "  ALL\n",
+        "ORDER BY\n",
+        "  c.fiscal_quarter"
+      ]
+    },
+    {
+      "name": "ds_root_cause_quarter",
+      "displayName": "ds_root_cause_quarter",
+      "queryLines": [
+        "SELECT\n",
+        "  fiscal_quarter,\n",
+        "  region,\n",
+        "  category,\n",
+        "  oos_root_cause,\n",
+        "  SUM(oos_days) AS oos_days\n",
+        "FROM\n",
+        "  testretail.gold.oos_root_cause_daily\n",
+        "WHERE\n",
+        "  on_promo\n",
+        "GROUP BY\n",
+        "  ALL\n",
+        "ORDER BY\n",
+        "  fiscal_quarter"
+      ]
+    },
+    {
+      "name": "ds_worst_promos",
+      "displayName": "ds_worst_promos",
+      "queryLines": [
+        "SELECT\n",
+        "  promo_id,\n",
+        "  sku_name,\n",
+        "  category,\n",
+        "  promo_type,\n",
+        "  discount_pct,\n",
+        "  start_date,\n",
+        "  COUNT(*) AS stores,\n",
+        "  ROUND(AVG(osa), 3) AS avg_osa,\n",
+        "  SUM(under_forecast_oos_days) AS under_forecast_oos_days,\n",
+        "  ROUND(SUM(net_revenue)) AS net_revenue\n",
+        "FROM\n",
+        "  testretail.gold.promo_performance\n",
+        "WHERE\n",
+        "  fiscal_quarter = '2026-Q3'\n",
+        "GROUP BY\n",
+        "  ALL\n",
+        "ORDER BY\n",
+        "  avg_osa ASC\n",
+        "LIMIT 20"
+      ]
+    },
+    {
+      "name": "ds_upcoming_promos",
+      "displayName": "ds_upcoming_promos",
+      "queryLines": [
+        "SELECT\n",
+        "  promo_id,\n",
+        "  start_date,\n",
+        "  region,\n",
+        "  store_id,\n",
+        "  sku_name,\n",
+        "  category,\n",
+        "  promo_type,\n",
+        "  discount_pct,\n",
+        "  ROUND(forecast_units) AS forecast_units,\n",
+        "  ROUND(legacy_plan_units) AS legacy_plan_units,\n",
+        "  available_units,\n",
+        "  ROUND(shortfall_units) AS shortfall_units,\n",
+        "  risk_level\n",
+        "FROM\n",
+        "  testretail.gold.v_oos_risk_upcoming\n",
+        "ORDER BY\n",
+        "  start_date,\n",
+        "  shortfall_units DESC"
+      ]
+    },
+    {
+      "name": "ds_revenue_vs_target_weekly",
+      "displayName": "ds_revenue_vs_target_weekly",
+      "queryLines": [
+        "SELECT\n",
+        "  week_start,\n",
+        "  category,\n",
+        "  actual_total_revenue,\n",
+        "  target_total_revenue,\n",
+        "  actual_promo_revenue,\n",
+        "  target_promo_revenue\n",
+        "FROM\n",
+        "  testretail.gold.revenue_vs_target_weekly\n",
+        "ORDER BY\n",
+        "  week_start"
+      ]
+    },
+    {
+      "name": "ds_forecast_accuracy",
+      "displayName": "ds_forecast_accuracy",
+      "queryLines": [
+        "SELECT\n",
+        "  segment,\n",
+        "  'Legacy' AS model,\n",
+        "  legacy_wmape_instock AS wmape_instock,\n",
+        "  legacy_bias_instock AS bias_instock\n",
+        "FROM\n",
+        "  testretail.gold.forecast_backtest_summary\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  segment,\n",
+        "  'Promotion-aware',\n",
+        "  new_wmape_instock,\n",
+        "  new_bias_instock\n",
+        "FROM\n",
+        "  testretail.gold.forecast_backtest_summary"
+      ],
+      "columns": [
+        {
+          "displayName": "Legacy WMAPE",
+          "description": "Overall in-stock WMAPE for the Legacy forecast across segments.",
+          "expression": "AVG(CASE WHEN `model` = 'Legacy' THEN `wmape_instock` END)"
+        },
+        {
+          "displayName": "Promotion-Aware WMAPE",
+          "description": "Overall in-stock WMAPE for the Promotion-aware forecast across segments.",
+          "expression": "AVG(CASE WHEN `model` = 'Promotion-aware' THEN `wmape_instock` END)"
+        }
+      ]
+    },
+    {
+      "name": "ds_kpi_quarter",
+      "displayName": "ds_kpi_quarter",
+      "queryLines": [
+        "WITH rev AS (\n",
+        "  SELECT\n",
+        "    fiscal_quarter,\n",
+        "    SUM(actual_total_revenue) AS actual_revenue,\n",
+        "    SUM(target_total_revenue) AS target_revenue,\n",
+        "    SUM(target_promo_revenue) AS target_promo_revenue\n",
+        "  FROM\n",
+        "    testretail.gold.revenue_vs_target_weekly\n",
+        "  GROUP BY\n",
+        "    fiscal_quarter\n",
+        "),\n",
+        "osa AS (\n",
+        "  SELECT\n",
+        "    fiscal_quarter,\n",
+        "    1\n",
+        "      - SUM(\n",
+        "        CASE\n",
+        "          WHEN on_promo THEN oos_days\n",
+        "        END\n",
+        "      )\n",
+        "        / SUM(\n",
+        "          CASE\n",
+        "            WHEN on_promo THEN store_sku_days\n",
+        "          END\n",
+        "        ) AS promo_osa,\n",
+        "    1\n",
+        "      - SUM(\n",
+        "        CASE\n",
+        "          WHEN NOT on_promo THEN oos_days\n",
+        "        END\n",
+        "      )\n",
+        "        / SUM(\n",
+        "          CASE\n",
+        "            WHEN NOT on_promo THEN store_sku_days\n",
+        "          END\n",
+        "        ) AS nonpromo_osa\n",
+        "  FROM\n",
+        "    testretail.gold.promo_kpis_daily\n",
+        "  GROUP BY\n",
+        "    fiscal_quarter\n",
+        ")\n",
+        "SELECT\n",
+        "  r.fiscal_quarter,\n",
+        "  r.actual_revenue,\n",
+        "  r.target_revenue,\n",
+        "  r.actual_revenue / r.target_revenue AS attainment,\n",
+        "  r.target_promo_revenue / r.target_revenue AS promo_share_of_target,\n",
+        "  o.promo_osa,\n",
+        "  o.nonpromo_osa,\n",
+        "  0.97 AS osa_benchmark,\n",
+        "  r.fiscal_quarter IN ('2024-Q4', '2026-Q4') AS is_partial_quarter\n",
+        "FROM\n",
+        "  rev r JOIN osa o USING (fiscal_quarter)\n",
+        "ORDER BY\n",
+        "  r.fiscal_quarter"
+      ]
+    },
+    {
+      "name": "ds_backtest_weekly",
+      "displayName": "ds_backtest_weekly",
+      "queryLines": [
+        "SELECT\n",
+        "  week_start,\n",
+        "  region,\n",
+        "  category,\n",
+        "  SUM(units_sold) AS actual_units_sold,\n",
+        "  SUM(legacy_forecast_units) AS legacy_forecast,\n",
+        "  SUM(new_forecast_units) AS promotion_aware_forecast,\n",
+        "  SUM(true_demand_units) AS true_demand\n",
+        "FROM\n",
+        "  testretail.gold.forecast_backtest_weekly\n",
+        "WHERE\n",
+        "  promo_week\n",
+        "GROUP BY\n",
+        "  ALL\n",
+        "ORDER BY\n",
+        "  week_start"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "0ec9053f",
+      "displayName": "Revenue vs Target",
+      "layout": [
+        {
+          "widget": {
+            "name": "quarter_kpi_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kpi_quarter",
+                  "fields": [
+                    {
+                      "name": "fiscal_quarter",
+                      "expression": "`fiscal_quarter`"
+                    },
+                    {
+                      "name": "actual_revenue",
+                      "expression": "`actual_revenue`"
+                    },
+                    {
+                      "name": "target_revenue",
+                      "expression": "`target_revenue`"
+                    },
+                    {
+                      "name": "attainment",
+                      "expression": "`attainment`"
+                    },
+                    {
+                      "name": "promo_share_of_target",
+                      "expression": "`promo_share_of_target`"
+                    },
+                    {
+                      "name": "promo_osa",
+                      "expression": "`promo_osa`"
+                    },
+                    {
+                      "name": "nonpromo_osa",
+                      "expression": "`nonpromo_osa`"
+                    },
+                    {
+                      "name": "osa_benchmark",
+                      "expression": "`osa_benchmark`"
+                    },
+                    {
+                      "name": "is_partial_quarter",
+                      "expression": "`is_partial_quarter`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Quarterly KPI Summary"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "fiscal_quarter"
+                  },
+                  {
+                    "fieldName": "actual_revenue"
+                  },
+                  {
+                    "fieldName": "target_revenue"
+                  },
+                  {
+                    "fieldName": "attainment"
+                  },
+                  {
+                    "fieldName": "promo_share_of_target"
+                  },
+                  {
+                    "fieldName": "promo_osa"
+                  },
+                  {
+                    "fieldName": "nonpromo_osa"
+                  },
+                  {
+                    "fieldName": "osa_benchmark"
+                  },
+                  {
+                    "fieldName": "is_partial_quarter"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "attainment_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kpi_quarter",
+                  "fields": [
+                    {
+                      "name": "avg(attainment)",
+                      "expression": "AVG(`attainment`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fiscal_quarter` IN ('2026-Q3')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Revenue Attainment (2026-Q3)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(attainment)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  },
+                  "displayName": "Attainment"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "promo_share_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kpi_quarter",
+                  "fields": [
+                    {
+                      "name": "avg(promo_share_of_target)",
+                      "expression": "AVG(`promo_share_of_target`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fiscal_quarter` IN ('2026-Q3')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promo Share of Target (2026-Q3)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(promo_share_of_target)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  },
+                  "displayName": "Promo Share of Target"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "promo_osa_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kpi_quarter",
+                  "fields": [
+                    {
+                      "name": "avg(promo_osa)",
+                      "expression": "AVG(`promo_osa`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fiscal_quarter` IN ('2026-Q3')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promo OSA (2026-Q3)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(promo_osa)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  },
+                  "displayName": "Promo OSA"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "nonpromo_osa_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kpi_quarter",
+                  "fields": [
+                    {
+                      "name": "avg(nonpromo_osa)",
+                      "expression": "AVG(`nonpromo_osa`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fiscal_quarter` IN ('2026-Q3')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Non-Promo OSA (2026-Q3)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(nonpromo_osa)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  },
+                  "displayName": "Non-Promo OSA"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_vs_target_line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_revenue_vs_target_weekly",
+                  "fields": [
+                    {
+                      "name": "week_start",
+                      "expression": "`week_start`"
+                    },
+                    {
+                      "name": "sum(actual_total_revenue)",
+                      "expression": "SUM(`actual_total_revenue`)"
+                    },
+                    {
+                      "name": "sum(target_total_revenue)",
+                      "expression": "SUM(`target_total_revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Actual vs Target Revenue by Week"
+              },
+              "version": 3,
+              "mark": {
+                "layout": "layer"
+              },
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "week_start",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fields": [
+                    {
+                      "fieldName": "sum(actual_total_revenue)",
+                      "displayName": "Actual"
+                    },
+                    {
+                      "fieldName": "sum(target_total_revenue)",
+                      "displayName": "Target"
+                    }
+                  ],
+                  "format": {
+                    "abbreviation": "compact",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "type": "number-currency"
+                  },
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "promo_revenue_line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_revenue_vs_target_weekly",
+                  "fields": [
+                    {
+                      "name": "week_start",
+                      "expression": "`week_start`"
+                    },
+                    {
+                      "name": "sum(actual_promo_revenue)",
+                      "expression": "SUM(`actual_promo_revenue`)"
+                    },
+                    {
+                      "name": "sum(target_promo_revenue)",
+                      "expression": "SUM(`target_promo_revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promo Revenue: Actual vs Target"
+              },
+              "version": 3,
+              "mark": {
+                "layout": "layer"
+              },
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "week_start",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fields": [
+                    {
+                      "fieldName": "sum(actual_promo_revenue)",
+                      "displayName": "Actual Promo"
+                    },
+                    {
+                      "fieldName": "sum(target_promo_revenue)",
+                      "displayName": "Target Promo"
+                    }
+                  ],
+                  "format": {
+                    "abbreviation": "compact",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "type": "number-currency"
+                  },
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "retailx_logo",
+            "imageSpec": {
+              "image": {
+                "source": {
+                  "url": "__LOGO_URL__"
+                },
+                "altText": "RetailX logo"
+              },
+              "frame": {
+                "showTitle": false,
+                "showDescription": false
+              },
+              "style": {
+                "sizeMode": "SIZE_MODE_FIT",
+                "horizontalAlign": "HORIZONTAL_ALIGN_LEFT",
+                "verticalAlign": "VERTICAL_ALIGN_CENTER"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 5,
+            "height": 2
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "osa",
+      "displayName": "On-Shelf Availability",
+      "layout": [
+        {
+          "widget": {
+            "name": "osa_weekly_line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_osa_weekly",
+                  "fields": [
+                    {
+                      "name": "segment",
+                      "expression": "`segment`"
+                    },
+                    {
+                      "name": "week_start",
+                      "expression": "`week_start`"
+                    },
+                    {
+                      "name": "measure(OSA)",
+                      "expression": "MEASURE(`OSA`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promo vs Non-Promo OSA by Week (target 97%)"
+              },
+              "version": 3,
+              "mark": {
+                "layout": "layer"
+              },
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "week_start",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(OSA)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  },
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "segment",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "root_cause_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_root_cause_quarter",
+                  "fields": [
+                    {
+                      "name": "oos_root_cause",
+                      "expression": "`oos_root_cause`"
+                    },
+                    {
+                      "name": "fiscal_quarter",
+                      "expression": "`fiscal_quarter`"
+                    },
+                    {
+                      "name": "sum(oos_days)",
+                      "expression": "SUM(`oos_days`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promo Stockout Root Causes by Quarter (Share of OOS Days)"
+              },
+              "version": 3,
+              "mark": {
+                "layout": "percent-stack"
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "fiscal_quarter",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(oos_days)",
+                  "displayName": "OOS Days",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "oos_root_cause",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "osa_heatmap",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_osa_heatmap",
+                  "fields": [
+                    {
+                      "name": "avg(promo_osa)",
+                      "expression": "AVG(`promo_osa`)"
+                    },
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promo OSA by Region and Category (Q1–Q3 2026)"
+              },
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "region",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "category",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "color": {
+                  "fieldName": "avg(promo_osa)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  },
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "recoverable_revenue_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_recoverable_revenue",
+                  "fields": [
+                    {
+                      "name": "fiscal_quarter",
+                      "expression": "`fiscal_quarter`"
+                    },
+                    {
+                      "name": "sum(recoverable_revenue)",
+                      "expression": "SUM(`recoverable_revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Recoverable Promo Revenue by Quarter (if OSA Reached 93%)"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "fiscal_quarter",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(recoverable_revenue)",
+                  "format": {
+                    "abbreviation": "compact",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "type": "number-currency"
+                  },
+                  "displayName": "Recoverable Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "forecast_accuracy",
+      "displayName": "Forecast Accuracy",
+      "layout": [
+        {
+          "widget": {
+            "name": "backtest_weekly_line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_backtest_weekly",
+                  "fields": [
+                    {
+                      "name": "week_start",
+                      "expression": "`week_start`"
+                    },
+                    {
+                      "name": "sum(actual_units_sold)",
+                      "expression": "SUM(`actual_units_sold`)"
+                    },
+                    {
+                      "name": "sum(legacy_forecast)",
+                      "expression": "SUM(`legacy_forecast`)"
+                    },
+                    {
+                      "name": "sum(promotion_aware_forecast)",
+                      "expression": "SUM(`promotion_aware_forecast`)"
+                    },
+                    {
+                      "name": "sum(true_demand)",
+                      "expression": "SUM(`true_demand`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Promo Weeks: Actual vs Forecasts (Q1–Q3 2026)",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "mark": {
+                "layout": "layer"
+              },
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "week_start",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fields": [
+                    {
+                      "fieldName": "sum(actual_units_sold)",
+                      "displayName": "Actual"
+                    },
+                    {
+                      "fieldName": "sum(legacy_forecast)",
+                      "displayName": "Legacy Forecast"
+                    },
+                    {
+                      "fieldName": "sum(promotion_aware_forecast)",
+                      "displayName": "Promotion-Aware Forecast"
+                    },
+                    {
+                      "fieldName": "sum(true_demand)",
+                      "displayName": "True Demand"
+                    }
+                  ],
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "legacy_wmape_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_forecast_accuracy",
+                  "fields": [
+                    {
+                      "name": "measure(Legacy WMAPE)",
+                      "expression": "MEASURE(`Legacy WMAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Legacy WMAPE (In-Stock)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Legacy WMAPE)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "promo_wmape_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_forecast_accuracy",
+                  "fields": [
+                    {
+                      "name": "measure(Promotion-Aware WMAPE)",
+                      "expression": "MEASURE(`Promotion-Aware WMAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Promotion-Aware WMAPE (In-Stock)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Promotion-Aware WMAPE)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "wmape_by_model_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_forecast_accuracy",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    },
+                    {
+                      "name": "avg(wmape_instock)",
+                      "expression": "AVG(`wmape_instock`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "WMAPE by Model"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "model",
+                  "displayName": "model",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "avg(wmape_instock)",
+                  "displayName": "wmape_instock",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "model",
+                  "displayName": "model",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "backtest_summary_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_forecast_accuracy",
+                  "fields": [
+                    {
+                      "name": "segment",
+                      "expression": "`segment`"
+                    },
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    },
+                    {
+                      "name": "wmape_instock",
+                      "expression": "`wmape_instock`"
+                    },
+                    {
+                      "name": "bias_instock",
+                      "expression": "`bias_instock`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Backtest Summary by Segment"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "segment"
+                  },
+                  {
+                    "fieldName": "model"
+                  },
+                  {
+                    "fieldName": "wmape_instock"
+                  },
+                  {
+                    "fieldName": "bias_instock"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "promo_planning",
+      "displayName": "Promo Planning & Risk",
+      "layout": [
+        {
+          "widget": {
+            "name": "upcoming_promos_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_upcoming_promos",
+                  "fields": [
+                    {
+                      "name": "promo_id",
+                      "expression": "`promo_id`"
+                    },
+                    {
+                      "name": "start_date",
+                      "expression": "`start_date`"
+                    },
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "store_id",
+                      "expression": "`store_id`"
+                    },
+                    {
+                      "name": "sku_name",
+                      "expression": "`sku_name`"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "promo_type",
+                      "expression": "`promo_type`"
+                    },
+                    {
+                      "name": "discount_pct",
+                      "expression": "`discount_pct`"
+                    },
+                    {
+                      "name": "forecast_units",
+                      "expression": "`forecast_units`"
+                    },
+                    {
+                      "name": "legacy_plan_units",
+                      "expression": "`legacy_plan_units`"
+                    },
+                    {
+                      "name": "available_units",
+                      "expression": "`available_units`"
+                    },
+                    {
+                      "name": "shortfall_units",
+                      "expression": "`shortfall_units`"
+                    },
+                    {
+                      "name": "risk_level",
+                      "expression": "`risk_level`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Planned Promos: Forecast vs Supply"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "promo_id"
+                  },
+                  {
+                    "fieldName": "start_date"
+                  },
+                  {
+                    "fieldName": "region"
+                  },
+                  {
+                    "fieldName": "store_id"
+                  },
+                  {
+                    "fieldName": "sku_name"
+                  },
+                  {
+                    "fieldName": "category"
+                  },
+                  {
+                    "fieldName": "promo_type"
+                  },
+                  {
+                    "fieldName": "discount_pct"
+                  },
+                  {
+                    "fieldName": "forecast_units"
+                  },
+                  {
+                    "fieldName": "legacy_plan_units"
+                  },
+                  {
+                    "fieldName": "available_units"
+                  },
+                  {
+                    "fieldName": "shortfall_units"
+                  },
+                  {
+                    "fieldName": "risk_level"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 12,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "worst_promos_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_worst_promos",
+                  "fields": [
+                    {
+                      "name": "promo_id",
+                      "expression": "`promo_id`"
+                    },
+                    {
+                      "name": "sku_name",
+                      "expression": "`sku_name`"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "promo_type",
+                      "expression": "`promo_type`"
+                    },
+                    {
+                      "name": "discount_pct",
+                      "expression": "`discount_pct`"
+                    },
+                    {
+                      "name": "start_date",
+                      "expression": "`start_date`"
+                    },
+                    {
+                      "name": "stores",
+                      "expression": "`stores`"
+                    },
+                    {
+                      "name": "avg_osa",
+                      "expression": "`avg_osa`"
+                    },
+                    {
+                      "name": "under_forecast_oos_days",
+                      "expression": "`under_forecast_oos_days`"
+                    },
+                    {
+                      "name": "net_revenue",
+                      "expression": "`net_revenue`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Lowest-Availability Promos (2026-Q3)"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "promo_id"
+                  },
+                  {
+                    "fieldName": "sku_name"
+                  },
+                  {
+                    "fieldName": "category"
+                  },
+                  {
+                    "fieldName": "promo_type"
+                  },
+                  {
+                    "fieldName": "discount_pct"
+                  },
+                  {
+                    "fieldName": "start_date"
+                  },
+                  {
+                    "fieldName": "stores"
+                  },
+                  {
+                    "fieldName": "avg_osa"
+                  },
+                  {
+                    "fieldName": "under_forecast_oos_days"
+                  },
+                  {
+                    "fieldName": "net_revenue"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "7e5806ec",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "verticalAlign": "center",
+              "encodings": {
+                "text": {
+                  "fields": [],
+                  "lines": [
+                    "### Ask Genie: Promo Q&A\n",
+                    "Have questions about planned promos, supply shortfalls, stockout risk, or forecast accuracy? Ask the **RetailX Promo Analyst** Genie agent directly — it answers executive questions about promotions, revenue vs. target, on-shelf availability, root causes, and upcoming promo risk.\n",
+                    "**[Open RetailX Promo Analyst](/genie/rooms/__GENIE_SPACE_ID__)**\n"
+                  ]
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "global_filters",
+      "displayName": "Global Filters",
+      "layout": [
+        {
+          "widget": {
+            "name": "region_filter",
+            "queries": [
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78d6a18659b10ac3da381756f_region",
+                "query": {
+                  "datasetName": "ds_osa_weekly",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e5410ef93c316ddad10197d_region",
+                "query": {
+                  "datasetName": "ds_root_cause_quarter",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78dd31fdfbd74a322d4fcfcae_region",
+                "query": {
+                  "datasetName": "ds_osa_heatmap",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e1c172580f7fd07bef00582_region",
+                "query": {
+                  "datasetName": "ds_recoverable_revenue",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78f2014fc98c600b3fefc5648_region",
+                "query": {
+                  "datasetName": "ds_backtest_weekly",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e99148792c00cd32a1cc614_region",
+                "query": {
+                  "datasetName": "ds_upcoming_promos",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "scale": {
+                "sort": {
+                  "by": "natural-order"
+                },
+                "type": "categorical"
+              },
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Region"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78d6a18659b10ac3da381756f_region"
+                  },
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e5410ef93c316ddad10197d_region"
+                  },
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78dd31fdfbd74a322d4fcfcae_region"
+                  },
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e1c172580f7fd07bef00582_region"
+                  },
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78f2014fc98c600b3fefc5648_region"
+                  },
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e99148792c00cd32a1cc614_region"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "category_filter",
+            "queries": [
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78ebb13108cbf50537053252f_category",
+                "query": {
+                  "datasetName": "ds_revenue_vs_target_weekly",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78d6a18659b10ac3da381756f_category",
+                "query": {
+                  "datasetName": "ds_osa_weekly",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e5410ef93c316ddad10197d_category",
+                "query": {
+                  "datasetName": "ds_root_cause_quarter",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78dd31fdfbd74a322d4fcfcae_category",
+                "query": {
+                  "datasetName": "ds_osa_heatmap",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e1c172580f7fd07bef00582_category",
+                "query": {
+                  "datasetName": "ds_recoverable_revenue",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78f2014fc98c600b3fefc5648_category",
+                "query": {
+                  "datasetName": "ds_backtest_weekly",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e99148792c00cd32a1cc614_category",
+                "query": {
+                  "datasetName": "ds_upcoming_promos",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e7b142ba771723a218e00fd_category",
+                "query": {
+                  "datasetName": "ds_worst_promos",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "category_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "scale": {
+                "sort": {
+                  "by": "natural-order"
+                },
+                "type": "categorical"
+              },
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Category"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78ebb13108cbf50537053252f_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78d6a18659b10ac3da381756f_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e5410ef93c316ddad10197d_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78dd31fdfbd74a322d4fcfcae_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e1c172580f7fd07bef00582_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78f2014fc98c600b3fefc5648_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e99148792c00cd32a1cc614_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "queryName": "dashboards/01f1e4d5e73f17b6a945299a860ab837/datasets/01f1e4d78e7b142ba771723a218e00fd_category"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 1
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}

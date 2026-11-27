@@ -1,0 +1,7 @@
+supplier_id,supplier_name,lead_time_days,contract_fill_rate
+SUP01,Summit Beverage Co.,3,0.95
+SUP02,BlueRiver Bottling,4,0.9
+SUP03,Harvest Snacks Inc.,3,0.94
+SUP04,Crispline Foods,4,0.89
+SUP05,HomeCare Brands LLC,5,0.93
+SUP06,Northfield Paper,5,0.9

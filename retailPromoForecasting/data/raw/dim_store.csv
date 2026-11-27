@@ -1,0 +1,26 @@
+store_id,store_name,region,city,state,store_format,sqft,open_date
+S001,RetailX Minneapolis,North,Minneapolis,MN,Neighborhood,46545,2016-03-16
+S002,RetailX Fargo,North,Fargo,ND,Express,10859,2018-09-06
+S003,RetailX Duluth,North,Duluth,MN,Supercenter,120264,2021-05-07
+S004,RetailX Madison,North,Madison,WI,Neighborhood,47174,2019-07-14
+S005,RetailX Green Bay,North,Green Bay,WI,Supercenter,123397,2016-04-25
+S006,RetailX Houston,South,Houston,TX,Neighborhood,41825,2020-11-17
+S007,RetailX Atlanta,South,Atlanta,GA,Neighborhood,44024,2019-11-19
+S008,RetailX Tampa,South,Tampa,FL,Neighborhood,44504,2014-03-06
+S009,RetailX Birmingham,South,Birmingham,AL,Neighborhood,48878,2012-08-11
+S010,RetailX New Orleans,South,New Orleans,LA,Express,12767,2018-01-19
+S011,RetailX Philadelphia,East,Philadelphia,PA,Neighborhood,47005,2015-05-25
+S012,RetailX Richmond,East,Richmond,VA,Express,14456,2020-07-22
+S013,RetailX Hartford,East,Hartford,CT,Neighborhood,47598,2013-11-12
+S014,RetailX Albany,East,Albany,NY,Neighborhood,44977,2012-06-02
+S015,RetailX Baltimore,East,Baltimore,MD,Supercenter,122433,2018-07-18
+S016,RetailX Phoenix,West,Phoenix,AZ,Neighborhood,43666,2021-04-09
+S017,RetailX Sacramento,West,Sacramento,CA,Neighborhood,49055,2015-07-20
+S018,RetailX Las Vegas,West,Las Vegas,NV,Neighborhood,47956,2013-10-25
+S019,RetailX San Diego,West,San Diego,CA,Supercenter,121864,2016-07-22
+S020,RetailX Tucson,West,Tucson,AZ,Supercenter,120644,2018-06-02
+S021,RetailX Chicago,Central,Chicago,IL,Neighborhood,41606,2019-12-24
+S022,RetailX Kansas City,Central,Kansas City,MO,Neighborhood,40972,2014-12-29
+S023,RetailX Omaha,Central,Omaha,NE,Express,14352,2019-09-17
+S024,RetailX Des Moines,Central,Des Moines,IA,Neighborhood,48980,2014-10-06
+S025,RetailX St. Louis,Central,St. Louis,MO,Neighborhood,46367,2013-05-04

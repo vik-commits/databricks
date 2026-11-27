@@ -1,0 +1,14 @@
+{
+  "name": "retailx_medallion",
+  "catalog": "testretail",
+  "schema": "silver",
+  "serverless": true,
+  "continuous": false,
+  "development": true,
+  "channel": "CURRENT",
+  "photon": true,
+  "libraries": [
+    { "file": { "path": "<REPO_PATH>/02_lakeflow_pipeline/transformations/01_silver.sql" } },
+    { "file": { "path": "<REPO_PATH>/02_lakeflow_pipeline/transformations/02_gold.sql" } }
+  ]
+}
